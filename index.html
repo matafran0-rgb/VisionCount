@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VisionCount">
+<meta name="theme-color" content="#0a0f1e">
+<meta name="description" content="AI-powered real-time electronic device detector and counter.">
+<title>VisionCount – Smart Device Counter</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-192.svg">
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Outfit:wght@300;400;500;600;700&display=swap');
+
+  :root {
+    --bg: #0a0f1e;
+    --bg2: #111827;
+    --bg3: #1a2236;
+    --border: rgba(7,193,160,0.18);
+    --border2: rgba(7,193,160,0.35);
+    --accent: #07c1a0;
+    --accent2: #0ef5cc;
+    --accent-glow: rgba(7,193,160,0.12);
+    --text: #e8f0f8;
+    --text2: #8899b4;
+    --text3: #4a5a78;
+    --danger: #ff4d6d;
+    --warn: #f5a623;
+    --mono: 'Space Mono', monospace;
+    --sans: 'Outfit', sans-serif;
+    --rad: 14px;
+    --rad-sm: 8px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(7,193,160,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(7,193,160,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  #app { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 0 16px 80px; }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 0 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon {
+    width: 40px; height: 40px;
+    background: var(--accent-glow);
+    border: 1px solid var(--border2);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .logo-icon svg { width: 22px; height: 22px; }
+  .logo-text h1 {
+    font-size: 22px; font-weight: 700; letter-spacing: -0.5px;
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .logo-text p { font-size: 11px; color: var(--text3); font-family: var(--mono); letter-spacing: 1px; }
+  .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* BUTTONS */
+  .btn {
+    font-family: var(--sans);
+    font-size: 13px; font-weight: 500;
+    padding: 8px 16px;
+    border-radius: var(--rad-sm);
+    border: 1px solid var(--border2);
+    background: var(--bg3);
+    color: var(--text);
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: rgba(7,193,160,0.1); border-color: var(--accent); color: var(--accent); }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--accent); color: #0a0f1e; border-color: var(--accent); font-weight: 600; }
+  .btn-primary:hover { background: var(--accent2); color: #0a0f1e; border-color: var(--accent2); }
+  .btn-danger { border-color: rgba(255,77,109,0.4); }
+  .btn-danger:hover { background: rgba(255,77,109,0.12); border-color: var(--danger); color: var(--danger); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled:hover { background: var(--bg3); border-color: var(--border2); color: var(--text); }
+
+  /* STATUS BAR */
+  #status-bar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: var(--rad);
+    margin-bottom: 20px;
+    font-size: 13px; color: var(--text2);
+    font-family: var(--mono);
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--text3); flex-shrink: 0; transition: background 0.3s;
+  }
+  .status-dot.active { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.5s infinite; }
+  .status-dot.loading { background: var(--warn); animation: pulse 0.8s infinite; }
+  .status-dot.error { background: var(--danger); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  #status-text { flex: 1; }
+  #fps-counter { font-size: 11px; color: var(--text3); }
+
+  /* MAIN GRID */
+  .main-grid { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
+  @media(max-width: 768px) { .main-grid { grid-template-columns: 1fr; } }
+
+  /* CAMERA PANEL */
+  .camera-panel { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--rad); overflow: hidden; }
+  .camera-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; border-bottom: 1px solid var(--border); gap: 8px; flex-wrap: wrap;
+  }
+  .camera-toolbar-left { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .camera-toolbar-right { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+  .camera-wrap {
+    position: relative; background: #000;
+    min-height: 300px; display: flex; align-items: center; justify-content: center;
+  }
+  #camera-placeholder {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 14px; padding: 40px; text-align: center;
+  }
+  #camera-placeholder .ph-icon {
+    width: 64px; height: 64px; border: 2px dashed var(--border2);
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  }
+  #camera-placeholder h3 { font-size: 16px; color: var(--text2); }
+  #camera-placeholder p { font-size: 13px; color: var(--text3); max-width: 280px; line-height: 1.6; }
+
+  #video { width: 100%; display: none; max-height: 520px; object-fit: contain; }
+  #detection-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  .conf-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; border-top: 1px solid var(--border);
+    font-size: 12px; color: var(--text2);
+  }
+  .conf-row input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .conf-val { font-family: var(--mono); font-size: 12px; color: var(--accent); min-width: 36px; }
+
+  /* SIDE PANEL */
+  .side-panel { display: flex; flex-direction: column; gap: 16px; }
+  .panel-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--rad); overflow: hidden; }
+  .panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+  }
+  .panel-header h3 { font-size: 12px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase; color: var(--text2); }
+  .panel-content { padding: 14px; }
+
+  /* STATS */
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat-item { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--rad-sm); padding: 10px 12px; }
+  .stat-label { font-size: 10px; color: var(--text3); letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 4px; }
+  .stat-value { font-family: var(--mono); font-size: 22px; font-weight: 700; color: var(--accent); }
+  .stat-value.small { font-size: 15px; }
+
+  /* DETECTED LIST */
+  #detected-list { max-height: 280px; overflow-y: auto; }
+  .detected-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 0; border-bottom: 1px solid var(--border);
+    font-size: 13px; animation: fadeIn 0.3s ease;
+  }
+  .detected-item:last-child { border-bottom: none; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:translateY(0)} }
+  .det-name { color: var(--text); display: flex; align-items: center; gap: 8px; }
+  .det-icon {
+    width: 28px; height: 28px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; background: var(--accent-glow); border: 1px solid var(--border); flex-shrink: 0;
+  }
+  .det-count {
+    background: var(--accent-glow); border: 1px solid var(--border2);
+    color: var(--accent); font-family: var(--mono); font-size: 12px; font-weight: 700;
+    padding: 2px 8px; border-radius: 20px;
+  }
+  .det-conf { font-size: 10px; color: var(--text3); font-family: var(--mono); }
+  .empty-state { text-align: center; padding: 30px 20px; color: var(--text3); font-size: 13px; }
+
+  /* LOG */
+  #session-log { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .log-entry { display: flex; gap: 8px; align-items: flex-start; font-size: 11px; font-family: var(--mono); animation: fadeIn 0.3s ease; }
+  .log-time { color: var(--text3); flex-shrink: 0; }
+  .log-msg { color: var(--text2); line-height: 1.4; }
+  .log-msg.success { color: var(--accent); }
+  .log-msg.warn { color: var(--warn); }
+  .log-msg.err { color: var(--danger); }
+
+  /* DATA TABLE */
+  .data-section { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--rad); margin-top: 24px; overflow: hidden; }
+  .data-toolbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap;
+  }
+  .data-toolbar h3 { font-size: 13px; font-weight: 600; color: var(--text2); }
+  .data-toolbar-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  #data-table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    padding: 10px 14px; text-align: left;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;
+    color: var(--text3); background: var(--bg3); border-bottom: 1px solid var(--border);
+    cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  thead th:hover { color: var(--accent); }
+  thead th.sort-asc::after { content: ' ↑'; color: var(--accent); }
+  thead th.sort-desc::after { content: ' ↓'; color: var(--accent); }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background 0.1s; }
+  tbody tr:hover { background: var(--accent-glow); }
+  tbody tr:last-child { border-bottom: none; }
+  td { padding: 10px 14px; color: var(--text); vertical-align: middle; }
+  td .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-family: var(--mono); font-weight: 600; }
+  td .badge-green { background: rgba(7,193,160,0.12); color: var(--accent); border: 1px solid var(--border2); }
+  td .badge-yellow { background: rgba(245,166,35,0.12); color: var(--warn); border: 1px solid rgba(245,166,35,0.3); }
+  .empty-table { text-align: center; padding: 40px; color: var(--text3); font-size: 13px; }
+
+  /* TOAST */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--bg3); border: 1px solid var(--border2);
+    color: var(--text); padding: 10px 20px; border-radius: 30px;
+    font-size: 13px; font-weight: 500; z-index: 1000;
+    transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    white-space: nowrap; display: flex; align-items: center; gap: 8px;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+  #toast.success { border-color: var(--accent); color: var(--accent); }
+  #toast.error { border-color: var(--danger); color: var(--danger); }
+
+  /* INSTALL BANNER */
+  #install-hint {
+    position: fixed; bottom: 24px; left: 16px; right: 16px;
+    background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--rad);
+    padding: 14px 16px; z-index: 999; animation: slideUp 0.4s ease;
+    display: none;
+  }
+  @keyframes slideUp { from{transform:translateY(100%);opacity:0} to{transform:translateY(0);opacity:1} }
+  .hint-inner { display: flex; align-items: flex-start; gap: 12px; }
+  .hint-icon { font-size: 24px; flex-shrink: 0; }
+  .hint-text h4 { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .hint-text p { font-size: 11px; color: var(--text2); line-height: 1.5; }
+  .hint-close { background: none; border: none; color: var(--text3); font-size: 18px; cursor: pointer; flex-shrink: 0; padding: 0 4px; margin-left: auto; align-self: flex-start; }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+
+  .mode-btn {
+    font-size: 11px; padding: 5px 10px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text3);
+    cursor: pointer; transition: all 0.15s; font-family: var(--mono); user-select: none;
+  }
+  .mode-btn.active { background: var(--accent-glow); border-color: var(--border2); color: var(--accent); }
+
+  .search-wrap { position: relative; }
+  .search-wrap input {
+    background: var(--bg3); border: 1px solid var(--border); border-radius: var(--rad-sm);
+    padding: 7px 12px 7px 30px; font-size: 12px; color: var(--text);
+    font-family: var(--sans); width: 160px; outline: none; transition: border-color 0.15s;
+  }
+  .search-wrap input:focus { border-color: var(--accent); }
+  .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text3); pointer-events: none; font-size: 12px; }
+
+  .mini-bar { display: flex; flex-direction: column; gap: 6px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .bar-label { width: 90px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
+  .bar-track { flex: 1; height: 8px; background: var(--bg3); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width 0.5s ease; }
+  .bar-num { font-family: var(--mono); font-size: 11px; color: var(--accent); min-width: 20px; text-align: right; }
+
+  .cat-tag {
+    font-size: 10px; padding: 3px 8px; border-radius: 20px; font-family: var(--mono);
+    cursor: pointer; transition: all 0.15s; border: 1px solid var(--border);
+    color: var(--text3); background: var(--bg3); user-select: none;
+  }
+  .cat-tag.on { background: var(--accent-glow); border-color: var(--border2); color: var(--accent); }
+
+  #snapshots-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 8px; padding: 10px; max-height: 200px; overflow-y: auto;
+  }
+  .snap-thumb {
+    border-radius: 6px; overflow: hidden; border: 1px solid var(--border);
+    cursor: pointer; position: relative; aspect-ratio: 16/9; background: var(--bg3);
+  }
+  .snap-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .snap-thumb .snap-label {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: rgba(10,15,30,0.8); font-size: 9px; color: var(--text2);
+    padding: 3px 5px; font-family: var(--mono);
+  }
+  .snap-thumb:hover { border-color: var(--accent); }
+
+  /* PWA install button */
+  #btn-install { display: none; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#07c1a0" stroke-width="1.5">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <path d="M8 21h8M12 17v4"/>
+          <circle cx="8.5" cy="10" r="1.5" fill="#07c1a0" stroke="none"/>
+          <path d="M13 9h4M13 11h2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="logo-text">
+        <h1>VisionCount</h1>
+        <p>ELECTRONIC DEVICE DETECTOR</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="btn-install" onclick="installPWA()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        Install App
+      </button>
+      <button class="btn" id="btn-load-model" onclick="loadModel()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
+        Load AI Model
+      </button>
+      <button class="btn btn-primary" id="btn-start" onclick="startCamera()" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        Start Camera
+      </button>
+      <button class="btn btn-danger" id="btn-stop" onclick="stopCamera()" disabled>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"/></svg>
+        Stop
+      </button>
+      <button class="btn" id="btn-snap" onclick="takeSnapshot()" disabled title="Snapshot">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        Snap
+      </button>
+      <button class="btn" onclick="exportCSV()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        Export CSV
+      </button>
+    </div>
+  </header>
+
+  <div id="status-bar">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">Ready. Click "Load AI Model" to begin.</span>
+    <span id="fps-counter"></span>
+  </div>
+
+  <div class="main-grid">
+    <div>
+      <div class="camera-panel">
+        <div class="camera-toolbar">
+          <div class="camera-toolbar-left">
+            <button class="mode-btn active" id="mode-live" onclick="setMode('live')">LIVE</button>
+            <button class="mode-btn" id="mode-snap" onclick="setMode('snapshot')">SNAPSHOTS</button>
+            <button class="mode-btn" id="mode-chart" onclick="setMode('chart')">CHART</button>
+          </div>
+          <div class="camera-toolbar-right">
+            <span style="font-size:11px;color:var(--text3);font-family:var(--mono);">FILTER:</span>
+            <button class="cat-tag on" id="f-all" onclick="filterToggle('all')">ALL</button>
+            <button class="cat-tag" id="f-electronic" onclick="filterToggle('electronic')">ELECTRONICS</button>
+            <button class="cat-tag" id="f-other" onclick="filterToggle('other')">OTHER</button>
+          </div>
+        </div>
+
+        <div id="view-live">
+          <div class="camera-wrap" id="camera-wrap">
+            <div id="camera-placeholder">
+              <div class="ph-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#07c1a0" stroke-width="1.5"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              </div>
+              <h3>Camera not started</h3>
+              <p>Load the AI model, then press <strong style="color:var(--accent)">Start Camera</strong> to begin detecting electronic devices in real-time.</p>
+            </div>
+            <video id="video" autoplay muted playsinline></video>
+            <canvas id="detection-canvas"></canvas>
+          </div>
+          <div class="conf-row">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h20M6 20V10M12 20V4M18 20v-6"/></svg>
+            <span>Min Confidence:</span>
+            <input type="range" min="10" max="95" value="40" id="conf-slider" oninput="updateConf(this.value)">
+            <span class="conf-val" id="conf-val">40%</span>
+          </div>
+        </div>
+
+        <div id="view-snap" style="display:none;">
+          <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;color:var(--text2);">Captured Snapshots (<span id="snap-count">0</span>)</span>
+            <button class="btn" style="font-size:11px;padding:5px 10px;" onclick="clearSnapshots()">Clear All</button>
+          </div>
+          <div id="snapshots-grid">
+            <div class="empty-state" style="grid-column:1/-1">No snapshots yet. Press "Snap" during live detection.</div>
+          </div>
+        </div>
+
+        <div id="view-chart" style="display:none;padding:16px;">
+          <div class="mini-bar" id="chart-bars">
+            <div class="empty-state">No detections recorded yet.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="side-panel">
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>Session Stats</h3>
+          <button class="btn" style="font-size:11px;padding:4px 10px;" onclick="resetSession()">Reset</button>
+        </div>
+        <div class="panel-content">
+          <div class="stat-grid">
+            <div class="stat-item"><div class="stat-label">Total Detected</div><div class="stat-value" id="stat-total">0</div></div>
+            <div class="stat-item"><div class="stat-label">Unique Types</div><div class="stat-value" id="stat-types">0</div></div>
+            <div class="stat-item"><div class="stat-label">Frames</div><div class="stat-value small" id="stat-frames">0</div></div>
+            <div class="stat-item"><div class="stat-label">Duration</div><div class="stat-value small" id="stat-duration">0s</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>Detected Now</h3>
+          <span id="live-count" style="font-family:var(--mono);font-size:12px;color:var(--accent);">0 items</span>
+        </div>
+        <div class="panel-content" style="padding:0;">
+          <div id="detected-list"><div class="empty-state">Waiting for detection…</div></div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header"><h3>Session Totals</h3></div>
+        <div class="panel-content" style="padding:0 14px 14px;">
+          <div class="mini-bar" id="session-totals" style="margin-top:10px;">
+            <div class="empty-state">Start a session to accumulate data.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header">
+          <h3>Activity Log</h3>
+          <button class="btn" style="font-size:11px;padding:4px 10px;" onclick="clearLog()">Clear</button>
+        </div>
+        <div class="panel-content" style="padding:10px 14px;">
+          <div id="session-log"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="data-section">
+    <div class="data-toolbar">
+      <h3>Detection Records</h3>
+      <div class="data-toolbar-actions">
+        <div class="search-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="table-search" placeholder="Search records…" oninput="renderTable()">
+        </div>
+        <button class="btn" onclick="clearRecords()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
+          Clear Records
+        </button>
+        <button class="btn btn-primary" onclick="exportCSV()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Export CSV
+        </button>
+      </div>
+    </div>
+    <div id="data-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortTable('id')" id="th-id">#</th>
+            <th onclick="sortTable('time')" id="th-time">Timestamp</th>
+            <th onclick="sortTable('label')" id="th-label">Device / Object</th>
+            <th onclick="sortTable('category')" id="th-category">Category</th>
+            <th onclick="sortTable('confidence')" id="th-confidence">Confidence</th>
+            <th onclick="sortTable('count')" id="th-count">Count</th>
+            <th onclick="sortTable('session')" id="th-session">Session</th>
+          </tr>
+        </thead>
+        <tbody id="table-body">
+          <tr><td colspan="7" class="empty-table">No detection records yet. Start camera to begin.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<div id="install-hint">
+  <div class="hint-inner">
+    <div class="hint-icon">📱</div>
+    <div class="hint-text">
+      <h4>Add to Home Screen</h4>
+      <p>iOS: tap <strong>Share</strong> → <strong>Add to Home Screen</strong><br>Android: tap menu → <strong>Install App</strong></p>
+    </div>
+    <button class="hint-close" onclick="document.getElementById('install-hint').style.display='none'">✕</button>
+  </div>
+</div>
+
+<canvas id="snap-canvas" style="display:none;"></canvas>
+
+<script>
+// ── PWA SERVICE WORKER ──────────────────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').then(reg => {
+      console.log('[VisionCount] SW registered:', reg.scope);
+    }).catch(err => console.warn('[VisionCount] SW failed:', err));
+  });
+}
+
+// ── PWA INSTALL PROMPT ──────────────────────────────────────────────────────
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('btn-install').style.display = 'inline-flex';
+  document.getElementById('install-hint').style.display = 'block';
+});
+window.addEventListener('appinstalled', () => {
+  deferredPrompt = null;
+  document.getElementById('btn-install').style.display = 'none';
+  document.getElementById('install-hint').style.display = 'none';
+  showToast('VisionCount installed!', 'success');
+});
+async function installPWA() {
+  if (!deferredPrompt) { showToast('Use browser menu to install', ''); return; }
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  if (outcome === 'accepted') showToast('Installing…', 'success');
+  deferredPrompt = null;
+}
+
+// Show mobile hint on iOS (no beforeinstallprompt)
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
+if (isIOS) document.getElementById('install-hint').style.display = 'block';
+
+// ── STATE ───────────────────────────────────────────────────────────────────
+let model = null, stream = null, animFrame = null, detecting = false;
+let confidence = 0.40, sessionStart = null, sessionTimer = null;
+let frameCount = 0, fpsTime = Date.now(), fpsCount = 0;
+let currentMode = 'live', filterMode = 'all', sortKey = 'id', sortDir = 'desc';
+let snapshots = [], sessionId = 1, records = [], recordId = 1;
+let sessionTotals = {}, currentDetections = [], lastRecordTime = 0, logEntries = [];
+
+const ELECTRONIC_LABELS = new Set([
+  'laptop','cell phone','remote','keyboard','mouse','tv','monitor',
+  'computer','telephone','microwave','oven','toaster','refrigerator',
+  'clock','book','scissors','hair drier','printer','camera',
+  'headphones','speaker','router','calculator','projector','smartwatch'
+]);
+const LABEL_ICONS = {
+  'laptop':'💻','cell phone':'📱','remote':'📺','keyboard':'⌨️','mouse':'🖱️',
+  'tv':'📺','monitor':'🖥️','computer':'🖥️','telephone':'☎️','microwave':'📦',
+  'oven':'🔥','toaster':'🍞','refrigerator':'🧊','clock':'⏰','scissors':'✂️',
+  'hair drier':'💨','book':'📖','printer':'🖨️','camera':'📷','headphones':'🎧',
+  'speaker':'🔊','calculator':'🧮','projector':'📽️','smartwatch':'⌚',
+  'router':'📡','person':'🧑','chair':'🪑','cup':'☕','bottle':'🍶',
+  'car':'🚗','bicycle':'🚲','backpack':'🎒','handbag':'👜','default':'📦'
+};
+const getLabelIcon = l => LABEL_ICONS[l.toLowerCase()] || LABEL_ICONS['default'];
+const isElectronic = l => ELECTRONIC_LABELS.has(l.toLowerCase());
+const getCategory = l => isElectronic(l) ? 'Electronics' : 'Other';
+
+// ── MODEL ───────────────────────────────────────────────────────────────────
+async function loadModel() {
+  if (model) { showToast('Model already loaded!', 'success'); return; }
+  const btn = document.getElementById('btn-load-model');
+  btn.disabled = true;
+  setStatus('loading', 'Loading COCO-SSD AI model…');
+  log('Loading TensorFlow COCO-SSD model…', 'warn');
+  try {
+    model = await cocoSsd.load({ base: 'mobilenet_v2' });
+    setStatus('ready', 'Model ready. Click "Start Camera".');
+    document.getElementById('btn-start').disabled = false;
+    btn.textContent = '✓ Model Loaded';
+    log('Model loaded (COCO-SSD MobileNetV2)', 'success');
+    showToast('AI model loaded!', 'success');
+  } catch(e) {
+    setStatus('error', 'Failed: ' + e.message);
+    log('Error: ' + e.message, 'err');
+    btn.disabled = false;
+    showToast('Failed to load model', 'error');
+  }
+}
+
+// ── CAMERA ──────────────────────────────────────────────────────────────────
+async function startCamera() {
+  if (!model) { showToast('Load AI model first!', 'error'); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    const video = document.getElementById('video');
+    video.srcObject = stream;
+    video.style.display = 'block';
+    document.getElementById('camera-placeholder').style.display = 'none';
+    await video.play();
+    document.getElementById('btn-start').disabled = true;
+    document.getElementById('btn-stop').disabled = false;
+    document.getElementById('btn-snap').disabled = false;
+    detecting = true; sessionStart = Date.now(); frameCount = 0;
+    if (sessionTimer) clearInterval(sessionTimer);
+    sessionTimer = setInterval(updateDuration, 1000);
+    setStatus('active', 'Detection running…');
+    log('Camera started. Live detection active.', 'success');
+    showToast('Camera started!', 'success');
+    requestDetection();
+  } catch(e) {
+    setStatus('error', 'Camera error: ' + e.message);
+    log('Camera error: ' + e.message, 'err');
+    showToast('Camera access denied', 'error');
+  }
+}
+
+function stopCamera() {
+  detecting = false;
+  if (animFrame) cancelAnimationFrame(animFrame);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (sessionTimer) { clearInterval(sessionTimer); sessionTimer = null; }
+  const video = document.getElementById('video');
+  video.srcObject = null; video.style.display = 'none';
+  document.getElementById('camera-placeholder').style.display = 'flex';
+  const canvas = document.getElementById('detection-canvas');
+  canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+  document.getElementById('btn-start').disabled = false;
+  document.getElementById('btn-stop').disabled = true;
+  document.getElementById('btn-snap').disabled = true;
+  document.getElementById('fps-counter').textContent = '';
+  document.getElementById('live-count').textContent = '0 items';
+  document.getElementById('detected-list').innerHTML = '<div class="empty-state">Camera stopped.</div>';
+  sessionId++;
+  setStatus('ready', 'Camera stopped.');
+  log('Camera stopped. Session #' + (sessionId-1) + ' ended.', 'warn');
+  showToast('Camera stopped', '');
+}
+
+// ── DETECTION LOOP ──────────────────────────────────────────────────────────
+async function requestDetection() {
+  if (!detecting) return;
+  const video = document.getElementById('video');
+  if (video.readyState >= 2) await runDetection(video);
+  animFrame = requestAnimationFrame(requestDetection);
+}
+
+async function runDetection(video) {
+  if (!model || video.videoWidth === 0) return;
+  frameCount++;
+  document.getElementById('stat-frames').textContent = frameCount;
+  fpsCount++;
+  const now = Date.now();
+  if (now - fpsTime >= 1000) {
+    document.getElementById('fps-counter').textContent = fpsCount + ' FPS';
+    fpsCount = 0; fpsTime = now;
+  }
+  let predictions;
+  try { predictions = await model.detect(video); } catch(e) { return; }
+  currentDetections = predictions.filter(p => {
+    if (p.score < confidence) return false;
+    if (filterMode === 'electronic') return isElectronic(p.class);
+    if (filterMode === 'other') return !isElectronic(p.class);
+    return true;
+  });
+  drawBoxes(video, currentDetections);
+  updateDetectedList(currentDetections);
+  updateSessionTotals(currentDetections);
+  recordDetections(currentDetections);
+}
+
+// ── DRAWING ─────────────────────────────────────────────────────────────────
+function drawBoxes(video, predictions) {
+  const canvas = document.getElementById('detection-canvas');
+  const wrap = document.getElementById('camera-wrap');
+  canvas.width = wrap.clientWidth; canvas.height = wrap.clientHeight;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const cw = canvas.width, ch = canvas.height;
+  const scale = Math.min(cw/vw, ch/vh);
+  const ox = (cw - vw*scale)/2, oy = (ch - vh*scale)/2;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, cw, ch);
+  predictions.forEach(pred => {
+    const [x, y, w, h] = pred.bbox;
+    const rx = ox+x*scale, ry = oy+y*scale, rw = w*scale, rh = h*scale;
+    const isE = isElectronic(pred.class);
+    const color = isE ? '#07c1a0' : '#f5a623';
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.shadowColor = color; ctx.shadowBlur = 8;
+    ctx.strokeRect(rx, ry, rw, rh); ctx.shadowBlur = 0;
+    const cs = Math.min(rw, rh)*0.18;
+    ctx.lineWidth = 3;
+    [[rx,ry],[rx+rw,ry],[rx,ry+rh],[rx+rw,ry+rh]].forEach(([cx2,cy2],i) => {
+      const dx = i%2===0?1:-1, dy = i<2?1:-1;
+      ctx.beginPath(); ctx.strokeStyle = color;
+      ctx.moveTo(cx2,cy2+dy*cs); ctx.lineTo(cx2,cy2); ctx.lineTo(cx2+dx*cs,cy2);
+      ctx.stroke();
+    });
+    const icon = getLabelIcon(pred.class);
+    const label = `${icon} ${pred.class} ${Math.round(pred.score*100)}%`;
+    ctx.font = 'bold 12px "Space Mono", monospace';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = isE ? 'rgba(7,193,160,0.85)' : 'rgba(245,166,35,0.85)';
+    ctx.beginPath();
+    ctx.roundRect(rx, ry-22, tw+16, 20, 4); ctx.fill();
+    ctx.fillStyle = '#0a0f1e'; ctx.fillText(label, rx+8, ry-8);
+  });
+}
+
+// ── UI UPDATES ───────────────────────────────────────────────────────────────
+function updateDetectedList(detections) {
+  const list = document.getElementById('detected-list');
+  document.getElementById('live-count').textContent = detections.length + ' items';
+  document.getElementById('stat-total').textContent = detections.length;
+  if (!detections.length) { list.innerHTML = '<div class="empty-state">No objects in frame.</div>'; return; }
+  const groups = {};
+  detections.forEach(d => {
+    if (!groups[d.class]) groups[d.class] = { count: 0, maxConf: 0 };
+    groups[d.class].count++;
+    groups[d.class].maxConf = Math.max(groups[d.class].maxConf, d.score);
+  });
+  const entries = Object.entries(groups).sort((a,b) => b[1].count - a[1].count);
+  document.getElementById('stat-types').textContent = entries.length;
+  list.innerHTML = entries.map(([label, info]) => `
+    <div class="detected-item">
+      <div class="det-name">
+        <div class="det-icon">${getLabelIcon(label)}</div>
+        <div><div style="font-size:13px;">${label}</div>
+        <div class="det-conf">${getCategory(label)} · ${Math.round(info.maxConf*100)}%</div></div>
+      </div>
+      <div class="det-count">×${info.count}</div>
+    </div>`).join('');
+}
+
+function updateSessionTotals(detections) {
+  detections.forEach(d => { sessionTotals[d.class] = (sessionTotals[d.class]||0)+1; });
+  const el = document.getElementById('session-totals');
+  const entries = Object.entries(sessionTotals).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  if (!entries.length) return;
+  const max = entries[0][1];
+  el.innerHTML = entries.map(([label,cnt]) => `
+    <div class="bar-row">
+      <div class="bar-label" title="${label}">${getLabelIcon(label)} ${label}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.round(cnt/max*100)}%"></div></div>
+      <div class="bar-num">${cnt}</div>
+    </div>`).join('');
+}
+
+// ── RECORDS ──────────────────────────────────────────────────────────────────
+function recordDetections(detections) {
+  const now = Date.now();
+  if (now - lastRecordTime < 2000 || !detections.length) return;
+  lastRecordTime = now;
+  const groups = {};
+  detections.forEach(d => {
+    if (!groups[d.class]) groups[d.class] = { count:0, maxConf:0 };
+    groups[d.class].count++; groups[d.class].maxConf = Math.max(groups[d.class].maxConf, d.score);
+  });
+  Object.entries(groups).forEach(([label, info]) => {
+    records.push({ id:recordId++, time:new Date().toLocaleTimeString(), label,
+      category:getCategory(label), confidence:Math.round(info.maxConf*100), count:info.count, session:sessionId });
+  });
+  if (records.length > 500) records = records.slice(-500);
+  renderTable();
+}
+
+function renderTable() {
+  const search = (document.getElementById('table-search').value||'').toLowerCase();
+  let filtered = records.filter(r =>
+    r.label.toLowerCase().includes(search)||r.category.toLowerCase().includes(search)||String(r.confidence).includes(search)
+  );
+  filtered.sort((a,b) => {
+    let va=a[sortKey], vb=b[sortKey];
+    if (typeof va==='string') { va=va.toLowerCase(); vb=vb.toLowerCase(); }
+    return sortDir==='asc'?(va>vb?1:-1):(va<vb?1:-1);
+  });
+  const tbody = document.getElementById('table-body');
+  if (!filtered.length) { tbody.innerHTML='<tr><td colspan="7" class="empty-table">No records found.</td></tr>'; return; }
+  tbody.innerHTML = filtered.slice(-100).reverse().map(r => `
+    <tr>
+      <td style="color:var(--text3);font-family:var(--mono);font-size:11px;">${r.id}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text2);">${r.time}</td>
+      <td><span style="margin-right:6px">${getLabelIcon(r.label)}</span>${r.label}</td>
+      <td><span class="badge ${r.category==='Electronics'?'badge-green':'badge-yellow'}">${r.category}</span></td>
+      <td>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div style="flex:1;height:4px;background:var(--bg3);border-radius:2px;max-width:60px;overflow:hidden;">
+            <div style="height:100%;width:${r.confidence}%;background:${r.confidence>70?'var(--accent)':'var(--warn)'};border-radius:2px;"></div>
+          </div>
+          <span style="font-family:var(--mono);font-size:11px;">${r.confidence}%</span>
+        </div>
+      </td>
+      <td style="font-family:var(--mono);font-weight:700;color:var(--accent);">${r.count}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text3);">#${r.session}</td>
+    </tr>`).join('');
+}
+
+function sortTable(key) {
+  if (sortKey===key) sortDir=sortDir==='asc'?'desc':'asc'; else { sortKey=key; sortDir='desc'; }
+  document.querySelectorAll('thead th').forEach(th=>th.classList.remove('sort-asc','sort-desc'));
+  const th = document.getElementById('th-'+key);
+  if (th) th.classList.add(sortDir==='asc'?'sort-asc':'sort-desc');
+  renderTable();
+}
+
+function clearRecords() { records=[]; recordId=1; renderTable(); log('Records cleared.','warn'); showToast('Records cleared',''); }
+
+// ── EXPORT CSV ────────────────────────────────────────────────────────────────
+function exportCSV() {
+  if (!records.length) { showToast('No records to export!','error'); return; }
+  const header = ['ID','Timestamp','Device/Object','Category','Confidence (%)','Count','Session'];
+  const rows = records.map(r=>[r.id,r.time,r.label,r.category,r.confidence,r.count,r.session]);
+  const csv = [header,...rows].map(r=>r.map(v=>`"${v}"`).join(',')).join('\n');
+  const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download=`VisionCount_${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.csv`;
+  a.click(); URL.revokeObjectURL(url);
+  log(`Exported ${records.length} records to CSV.`,'success');
+  showToast(`Exported ${records.length} records!`,'success');
+}
+
+// ── SNAPSHOTS ────────────────────────────────────────────────────────────────
+function takeSnapshot() {
+  const video = document.getElementById('video');
+  if (!video.srcObject) return;
+  const sc = document.getElementById('snap-canvas');
+  sc.width=video.videoWidth; sc.height=video.videoHeight;
+  sc.getContext('2d').drawImage(video,0,0);
+  const dataUrl = sc.toDataURL('image/jpeg',0.85);
+  snapshots.unshift({dataUrl, time:new Date().toLocaleTimeString(), count:currentDetections.length});
+  if (snapshots.length>20) snapshots.pop();
+  renderSnapshots();
+  log(`Snapshot taken — ${currentDetections.length} detections.`,'success');
+  showToast('Snapshot saved!','success');
+}
+
+function renderSnapshots() {
+  const grid = document.getElementById('snapshots-grid');
+  document.getElementById('snap-count').textContent = snapshots.length;
+  if (!snapshots.length) { grid.innerHTML='<div class="empty-state" style="grid-column:1/-1">No snapshots yet.</div>'; return; }
+  grid.innerHTML = snapshots.map((s,i)=>`
+    <div class="snap-thumb" onclick="viewSnapshot(${i})">
+      <img src="${s.dataUrl}" alt="Snap ${i+1}">
+      <div class="snap-label">${s.time} · ${s.count}</div>
+    </div>`).join('');
+}
+
+function viewSnapshot(i) {
+  const s=snapshots[i];
+  const w=window.open('','_blank');
+  w.document.write(`<html><body style="margin:0;background:#000"><img src="${s.dataUrl}" style="max-width:100%;display:block"><p style="color:#07c1a0;font-family:monospace;padding:8px">${s.time} — ${s.count} detections</p></body></html>`);
+}
+
+function clearSnapshots() { snapshots=[]; renderSnapshots(); showToast('Snapshots cleared',''); }
+
+// ── CHART ─────────────────────────────────────────────────────────────────────
+function renderChartView() {
+  const el = document.getElementById('chart-bars');
+  const entries = Object.entries(sessionTotals).sort((a,b)=>b[1]-a[1]).slice(0,12);
+  if (!entries.length) { el.innerHTML='<div class="empty-state">No detections yet.</div>'; return; }
+  const max = entries[0][1];
+  el.innerHTML = entries.map(([label,cnt])=>`
+    <div class="bar-row">
+      <div class="bar-label" style="width:110px" title="${label}">${getLabelIcon(label)} ${label}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.round(cnt/max*100)}%;background:${isElectronic(label)?'var(--accent)':'var(--warn)'}"></div></div>
+      <div class="bar-num">${cnt}</div>
+    </div>`).join('');
+}
+
+// ── MODES & FILTERS ───────────────────────────────────────────────────────────
+function setMode(mode) {
+  currentMode = mode;
+  ['live','snap','chart'].forEach(m => {
+    document.getElementById('view-'+m).style.display = m===mode?'block':'none';
+    document.getElementById('mode-'+m).classList.toggle('active', m===mode);
+  });
+  if (mode==='chart') renderChartView();
+  if (mode==='snap') renderSnapshots();
+}
+
+function filterToggle(f) {
+  filterMode = f;
+  ['all','electronic','other'].forEach(id=>document.getElementById('f-'+id).classList.toggle('on',id===f));
+  log(`Filter: ${f}`,'');
+}
+
+// ── HELPERS ───────────────────────────────────────────────────────────────────
+function setStatus(state, msg) {
+  const dot = document.getElementById('status-dot');
+  dot.className = 'status-dot';
+  if (state==='active') dot.classList.add('active');
+  else if (state==='loading') dot.classList.add('loading');
+  else if (state==='error') dot.classList.add('error');
+  document.getElementById('status-text').textContent = msg;
+}
+function updateConf(val) { confidence=parseInt(val)/100; document.getElementById('conf-val').textContent=val+'%'; }
+function updateDuration() { if(!sessionStart)return; document.getElementById('stat-duration').textContent=Math.floor((Date.now()-sessionStart)/1000)+'s'; }
+function resetSession() {
+  sessionTotals={}; frameCount=0; sessionStart=detecting?Date.now():null;
+  ['stat-total','stat-types','stat-frames'].forEach(id=>document.getElementById(id).textContent='0');
+  document.getElementById('stat-duration').textContent='0s';
+  document.getElementById('session-totals').innerHTML='<div class="empty-state">Start a session to accumulate data.</div>';
+  log('Session reset.','warn'); showToast('Session reset','');
+}
+
+function log(msg, type) {
+  const t = new Date().toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  logEntries.unshift({t,msg,type});
+  if (logEntries.length>50) logEntries.pop();
+  document.getElementById('session-log').innerHTML = logEntries.map(e=>`
+    <div class="log-entry"><span class="log-time">${e.t}</span><span class="log-msg ${e.type||''}">${e.msg}</span></div>`).join('');
+}
+function clearLog() { logEntries=[]; document.getElementById('session-log').innerHTML=''; }
+
+let toastTimer;
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent=msg; t.className='show '+(type||'');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.className='', 2500);
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+log('VisionCount initialized. Ready to detect electronics.', 'success');
+renderTable();
+</script>
+</body>
+</html>
